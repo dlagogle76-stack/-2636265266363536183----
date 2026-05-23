@@ -1,0 +1,48 @@
+name: RDP-Cloudflare-Termux
+
+on: 
+  workflow_dispatch:
+
+jobs:
+  secure-tunnel:
+    runs-on: windows-latest
+
+    steps:
+    - name: Configure Core RDP Settings
+      run: |
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+    - name: Create User
+      run: |
+        $Password = ConvertTo-SecureString "PhonePass123!" -AsPlainText -Force
+        New-LocalUser "RDP" -Password $Password -Description "RDP User"
+        Add-LocalGroupMember -Group "Remote Desktop Users" -Member "RDP"
+        Add-LocalGroupMember -Group "Administrators" -Member "RDP"
+
+    - name: Start Cloudflare Tunnel
+      shell: cmd
+      run: |
+        echo =======================================================
+        echo СКАЧИВАЕМ И ЗАПУСКАЕМ CLOUDFLARED...
+        echo =======================================================
+        
+        # Скачиваем бинарник и переименовываем в cl.exe
+        powershell -Command "Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/download/2026.5.0/cloudflared-windows-amd64.exe' -OutFile 'cl.exe'"
+        
+        # Запускаем туннель для TCP (на порт RDP 3389)
+        start /b cl.exe tunnel --url tcp://localhost:3389
+        
+        ping -n 10 127.0.0.1 > nul
+        echo =======================================================
+        echo ИЩИ ССЫЛКУ ВИДА 'tcp://...cloudflared.net' В ЛОГАХ НИЖЕ!
+        echo =======================================================
+
+    - name: Keep Alive
+      run: |
+        $TargetTime = (Get-Date).AddHours(6)
+        while ((Get-Date) -lt $TargetTime) {
+            Start-Sleep -Seconds 60
+            Write-Host "Туннель удерживается..."
+        }
+        
